@@ -14,6 +14,7 @@
 - [📦 Bibliotecas Utilizadas](#bibliotecas-utilizadas)
 - [📁 Estrutura de Diretórios (raiz)](#estrutura-de-diretorios-raiz)
 - [🧾 Como Criar um Novo Documento Swagger](#swagger)
+- [🛠️ GetProductsTool - Tool MCP](#getproductstool)
 - [🐳 Containers e Imagens Docker](#containers-e-imagens-docker)
 
 ---
@@ -136,6 +137,8 @@
 - Servidor nginx: [http://localhost:8080](http://localhost:8080)
 - Documentação da API: [http://localhost:8080/docs](http://localhost:8080/docs)
 - Servidor Vite: [http://localhost:5173](http://localhost:5173)
+- Servidor MCP: [http://localhost:7777](http://localhost:7777)
+- Demo GetProductsTool: [resources/demo-products-tool.html](./resources/demo-products-tool.html)
 
 
 **Importante:** O arquivo `./Insomnia.yml` DEVE ser utilizado no Insomnia para testar as rotas.
@@ -422,6 +425,148 @@ docs/
 
 ---
 
+## 🛠️ GetProductsTool - Tool MCP <a name="getproductstool"></a>
+
+### 📝 Descrição
+
+A **GetProductsTool** é uma tool MCP (Model Context Protocol) desenvolvida para acessar e retornar os produtos cadastrados no sistema de forma estruturada e padronizada.
+
+### 🎯 Objetivo
+
+Permitir que o frontend ou outros clientes possam consultar a lista de produtos através do servidor MCP, mantendo o padrão arquitetural estabelecido no projeto.
+
+### 📁 Localização
+
+```
+app/Tools/GetProductsTool.js
+```
+
+### ⚙️ Funcionalidades
+
+- ✅ Busca produtos do banco de dados PostgreSQL
+- ✅ Suporta paginação (limit/offset)
+- ✅ Permite ordenação por diferentes campos
+- ✅ Inclui imagens relacionadas aos produtos (opcional)
+- ✅ Retorna dados formatados em JSON
+- ✅ Trata erros de forma robusta
+
+### 📊 Parâmetros Disponíveis
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|-----------|------|--------|-----------|
+| `limit` | number | 10 | Quantidade de produtos por página (máx: 100) |
+| `offset` | number | 0 | Offset para paginação |
+| `orderBy` | enum | "id" | Campo de ordenação (`id`, `name`, `price_times_thousand`, `created_at`) |
+| `orderDirection` | enum | "asc" | Direção (`asc` ou `desc`) |
+| `includeImages` | boolean | true | Incluir imagens associadas |
+
+### 🚀 Como Usar
+
+#### 1. Iniciar o Servidor MCP
+
+```bash
+node _mcp.js
+```
+
+O servidor MCP ficará disponível em `http://localhost:7777`
+
+#### 2. Fazer Requisição JSON-RPC
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "getProducts",
+    "arguments": {
+      "limit": 12,
+      "offset": 0,
+      "orderBy": "name",
+      "orderDirection": "asc",
+      "includeImages": true
+    }
+  }
+}
+```
+
+#### 3. Usar a Página Demo
+
+Abra o arquivo `resources/demo-products-tool.html` em um navegador com o servidor MCP rodando.
+
+### 📄 Exemplo de Retorno
+
+```json
+{
+  "success": true,
+  "data": {
+    "products": [
+      {
+        "id": 1,
+        "name": "Produto Exemplo",
+        "price_times_thousand": 99990,
+        "price": "99.99",
+        "created_at": "2025-12-01T10:00:00.000Z",
+        "updated_at": "2025-12-01T10:00:00.000Z",
+        "images": [
+          {
+            "id": 1,
+            "relative_path": "/img/produto-1.jpg",
+            "display_order": 0
+          }
+        ]
+      }
+    ],
+    "pagination": {
+      "total": 50,
+      "limit": 10,
+      "offset": 0,
+      "currentPage": 1,
+      "totalPages": 5,
+      "hasMore": true,
+      "nextOffset": 10
+    }
+  }
+}
+```
+
+### 🔗 Arquivos Relacionados
+
+- **Tool MCP:** `app/Tools/GetProductsTool.js`
+- **Documentação:** `docs/04-getProductsToolDoc.md`
+- **Exemplo JavaScript:** `resources/js/MCPProductsExample.js`
+- **Demo HTML:** `resources/demo-products-tool.html`
+- **Configuração Relações:** `config/sequelize_relations.js`
+- **Servidor MCP:** `_mcp.js`
+
+### 🏗️ Arquitetura
+
+```
+Frontend/Cliente
+      ↓
+   HTTP POST (JSON-RPC)
+      ↓
+  MCP Server (_mcp.js)
+      ↓
+  GetProductsTool
+      ↓
+  Sequelize Models
+      ↓
+  PostgreSQL Database
+```
+
+### ✅ Padrão Implementado
+
+A tool segue o mesmo padrão arquitetural das outras ferramentas MCP do projeto:
+
+1. **Auto-loading:** Registrada automaticamente pelo sistema em `_mcp.js`
+2. **Validação com Zod:** Schema de entrada validado
+3. **Estrutura modular:** Separação de responsabilidades
+4. **Tratamento de erros:** Respostas padronizadas
+5. **Relações Sequelize:** Configuradas em `config/sequelize_relations.js`
+
+---
+
 ## 🐳 Containers e Imagens Docker <a name="containers-e-imagens-docker"></a>
 
 ### 🔧 Containers da Aplicação
@@ -429,9 +574,10 @@ docs/
 | Container               | Dockerfile                             | Função                                                                 | Porta Interna |
 |-------------------------|-----------------------------------------|------------------------------------------------------------------------|-------|
 | `nodeweb-container`     | `docker/node24-web/Dockerfile.dev`        | API HTTP principal (`server.js`). | 3000 |
+| `nodemcp-container`     | `docker/node24-mcp/Dockerfile.dev`        | Servidor MCP para tools (`_mcp.js`). | 7777 |
 | `nodecli-container`     | `docker/node24-cli/Dockerfile`            | Executa comandos como `migrate`, `seed`, `dispatch`. Container efêmero. | - |
 | `nodevitehmr-container`     | `docker/node24-vite-hmr/Dockerfile`            | Servidor HMR Vite | 5173 |
-| `nodevitecompiler-container`     | `docker/node24-vite-compiler/Dockerfile`            | Pré-Compilador JS |
+| `nodevitecompiler-container`     | `docker/node24-vite-compiler/Dockerfile`            | Pré-Compilador JS | - |
 
 ### 🗄️ Containers de Infraestrutura
 
@@ -462,3 +608,4 @@ app-network
 | NGINX       | 80             | **8080**       | http://localhost:8080               |
 | PostgreSQL  | 5432           | **6789**       | usado por clients (beekeeper, dbeaver, ...)/ORM/CLI               |
 | Node Vite HMR    | 5173    | **5173** | http://localhost:5173  |
+| Node MCP    | 7777    | **7777** | http://localhost:7777  |

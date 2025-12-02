@@ -1,5 +1,6 @@
 // _mcp.js
 import "./bootstrap/app.js";
+import initRelations from "./config/sequelize_relations.js";
 
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,9 @@ import { z } from "zod";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+
+// Inicializa as relações do Sequelize
+initRelations();
 
 // ====================== MCP SERVER ======================
 
@@ -62,6 +66,17 @@ await server.connect(transport);
 const app = express();
 const PORT = Number(process.env.MCP_PORT ?? 7777);
 
+// CORS para permitir requisições do navegador
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+        return res.sendStatus(200);
+    }
+    next();
+});
+
 app.use(express.json({ limit: "1mb" }));
 
 // JSON-RPC 2.0 bem mínimo usando Zod
@@ -81,6 +96,99 @@ const jsonRpcError = (id, code, message) => ({
 // health
 app.get("/health", (_req, res) => {
     res.json({ ok: true, mcp: server.name });
+});
+
+// endpoint direto para testar getProducts
+app.get("/api/products", async (_req, res) => {
+    try {
+        const ProductModel = (await import("./app/Models/ProductModel.js")).default;
+        const ProductImageModel = (await import("./app/Models/ProductImageModel.js")).default;
+        
+        const { rows, count } = await ProductModel.findAndCountAll({
+            limit: 10,
+            offset: 0,
+            order: [["name", "ASC"]],
+            include: [
+                {
+                    model: ProductImageModel,
+                    as: "images",
+                    attributes: ["id", "relative_path", "display_order"],
+                    required: false,
+                },
+            ],
+        });
+        
+        const products = rows.map((product) => ({
+            id: product.id,
+            name: product.name,
+            price_times_thousand: product.price_times_thousand,
+            price: (product.price_times_thousand / 1000).toFixed(2),
+            created_at: product.created_at,
+            updated_at: product.updated_at,
+            images: product.images ? product.images.map(img => ({
+                id: img.id,
+                relative_path: img.relative_path,
+                display_order: img.display_order,
+            })) : []
+        }));
+        
+        res.json({
+            success: true,
+            data: {
+                products,
+                pagination: {
+                    total: count,
+                    limit: 10,
+                    offset: 0,
+                    currentPage: 1,
+                    totalPages: Math.ceil(count / 10),
+                    hasMore: count > 10,
+                }
+            }
+        });
+    } catch (error) {
+        console.error("[API] Erro ao buscar produtos:", error);
+        res.status(500).json({
+            success: false,
+            error: "Erro ao buscar produtos",
+            message: error.message
+        });
+    }
+});
+
+// endpoint para enviar mensagem no chat via ChatGPT
+app.post("/api/chat/message", async (req, res) => {
+    try {
+        const { name = "ChatGPT", text } = req.body;
+        
+        if (!text) {
+            return res.status(400).json({
+                success: false,
+                error: "Texto da mensagem é obrigatório"
+            });
+        }
+        
+        const FirstJob = (await import("./app/Jobs/FirstJob.js")).default;
+        
+        await FirstJob.dispatchSocket({
+            type: "message",
+            name,
+            text,
+        });
+        
+        res.json({
+            success: true,
+            message: `Mensagem enviada para o chat como "${name}"`,
+            data: { name, text }
+        });
+    } catch (error) {
+        console.error("[API] Erro ao enviar mensagem:", error);
+        res.status(500).json({
+            success: false,
+            error: "Erro ao enviar mensagem",
+            message: error.message
+        });
+    }
 });
 
 // endpoint MCP principal
